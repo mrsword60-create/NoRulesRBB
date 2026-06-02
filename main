@@ -1,6 +1,3 @@
--- НАЗВАНИЕ: "CheatLoader" (вставить в StarterPlayerScripts)
--- Сохранение настроек в JSON файл (работает через эксплойт)
-
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -12,15 +9,13 @@ local player = Players.LocalPlayer
 local mouse = player:GetMouse()
 local camera = workspace.CurrentCamera
 
--- ========== ФАЙЛ ДЛЯ СОХРАНЕНИЯ ==========
 local ConfigFileName = "NoRulesCheatConfig.json"
 
--- ========== НАСТРОЙКИ ПО УМОЛЧАНИЮ ==========
 local settings = {
     enabled = true,
     smoothness = 0.15,
     fovRadius = 150,
-    aimPart = "Голова",
+    aimPart = "Head",
     showFOV = true,
     teamCheck = false,
     aimKey = "MouseButton2"
@@ -36,12 +31,11 @@ local espSettings = {
 
 local rageSettings = {
     enabled = false,
-    aimPart = "Голова"
+    aimPart = "Head"
 }
 
 local currentAimKey = { UserInputType = Enum.UserInputType.MouseButton2, KeyCode = nil }
 
--- ========== СОХРАНЕНИЕ НАСТРОЕК ==========
 local function SaveConfig()
     local configData = {
         settings = settings,
@@ -59,13 +53,12 @@ local function SaveConfig()
     
     if success then
         writefile(ConfigFileName, json)
-        print("✅ Конфиг сохранён в " .. ConfigFileName)
+        print("Config saved to " .. ConfigFileName)
     else
-        warn("❌ Ошибка сохранения конфига")
+        warn("Failed to save config")
     end
 end
 
--- ========== ЗАГРУЗКА НАСТРОЕК ==========
 local function LoadConfig()
     if isfile(ConfigFileName) then
         local success, content = pcall(function()
@@ -105,32 +98,28 @@ local function LoadConfig()
                     end
                     currentAimKey.KeyCode = data.aimKey.KeyCode
                 end
-                print("✅ Конфиг загружен из " .. ConfigFileName)
+                print("Config loaded from " .. ConfigFileName)
             else
-                warn("❌ Ошибка декодирования JSON")
+                warn("Failed to decode JSON")
             end
         end
     else
-        print("⚠️ Файл конфига не найден, создаю новый при сохранении")
+        print("Config file not found, will create on save")
     end
 end
 
--- Загружаем настройки ДО создания GUI
 LoadConfig()
 
--- Применяем загруженную клавишу
 if settings.aimKey == "MouseButton1" then
     currentAimKey.UserInputType = Enum.UserInputType.MouseButton1
 else
     currentAimKey.UserInputType = Enum.UserInputType.MouseButton2
 end
 
--- ========== ГЛАВНЫЙ GUI ==========
 local gui = Instance.new("ScreenGui")
 gui.Name = "NoRulesCheatGUI"
 gui.Parent = player:WaitForChild("PlayerGui")
 
--- ========== ВОДЯНАЯ МЕТКА ==========
 local watermarkFrame = Instance.new("Frame")
 watermarkFrame.Size = UDim2.new(0, 0, 0, 0)
 watermarkFrame.Position = UDim2.new(0, 5, 0, 5)
@@ -170,12 +159,11 @@ watermarkText:GetPropertyChangedSignal("TextBounds"):Connect(function()
     watermarkFrame.Size = watermarkText.Size
 end)
 
--- ========== AIM PARTS MAP ==========
 local aimPartsMap = {
-    ["Голова"] = "Head",
-    ["Тело"] = "HumanoidRootPart",
-    ["Верх тела"] = "UpperTorso",
-    ["Ноги"] = "LowerTorso"
+    ["Head"] = "Head",
+    ["Body"] = "HumanoidRootPart",
+    ["Upper Body"] = "UpperTorso",
+    ["Lower Body"] = "LowerTorso"
 }
 
 local keyNames = {
@@ -191,13 +179,13 @@ local keyNames = {
     [Enum.KeyCode.Tab] = "Tab",
     [Enum.KeyCode.CapsLock] = "Caps",
     [Enum.KeyCode.Escape] = "Esc",
-    [Enum.KeyCode.Up] = "↑",
-    [Enum.KeyCode.Down] = "↓",
-    [Enum.KeyCode.Left] = "←",
-    [Enum.KeyCode.Right] = "→",
-    [Enum.UserInputType.MouseButton1] = "ЛКМ",
-    [Enum.UserInputType.MouseButton2] = "ПКМ",
-    [Enum.UserInputType.MouseButton3] = "Средняя"
+    [Enum.KeyCode.Up] = "Up",
+    [Enum.KeyCode.Down] = "Down",
+    [Enum.KeyCode.Left] = "Left",
+    [Enum.KeyCode.Right] = "Right",
+    [Enum.UserInputType.MouseButton1] = "LMB",
+    [Enum.UserInputType.MouseButton2] = "RMB",
+    [Enum.UserInputType.MouseButton3] = "Middle"
 }
 
 local function getKeyName(key)
@@ -206,10 +194,9 @@ local function getKeyName(key)
     elseif key.UserInputType then
         return keyNames[key.UserInputType] or "?"
     end
-    return "ПКМ"
+    return "RMB"
 end
 
--- ========== ESP СИСТЕМА ==========
 local espObjects = {}
 
 local function getAimPart(character, aimPartName)
@@ -353,7 +340,7 @@ local function updateESP()
             
             if objects.distance then
                 objects.distance.Position = UDim2.new(0, boxX, 0, boxY + screenHeight + 2)
-                objects.distance.Text = math.floor(distance) .. " м"
+                objects.distance.Text = math.floor(distance) .. "m"
                 objects.distance.Visible = espSettings.distanceEnabled
             end
             
@@ -393,7 +380,6 @@ Players.PlayerAdded:Connect(function(newPlayer)
     if newPlayer ~= player then createESP(newPlayer) end
 end)
 
--- ========== AIM ASSIST ЛОГИКА ==========
 local function getClosestPlayerToCrosshair(aimPartName)
     local closest = nil
     local shortestDist = settings.fovRadius
@@ -441,12 +427,14 @@ local function smoothAimToTarget(target, aimPartName)
     return true
 end
 
+local currentLockedTarget = nil
+local isAiming = false
+
 local function resetLock()
     currentLockedTarget = nil
     isAiming = false
 end
 
--- RAGE KILLER
 local function rageKiller()
     if not rageSettings.enabled then return false end
     
@@ -486,7 +474,6 @@ local function rageKiller()
     return false
 end
 
--- ОБРАБОТЧИКИ
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
     
@@ -537,7 +524,6 @@ UserInputService.InputEnded:Connect(function(input, gameProcessed)
     end
 end)
 
--- Визуалы
 local targetIndicator = Instance.new("Frame")
 targetIndicator.Size = UDim2.new(0, 12, 0, 12)
 targetIndicator.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
@@ -593,7 +579,6 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
--- ========== UI ЭЛЕМЕНТЫ (С СОХРАНЕНИЕМ) ==========
 local function createToggle(parent, name, getter, setter)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(0.95, 0, 0, 45)
@@ -645,7 +630,7 @@ local function createToggle(parent, name, getter, setter)
         setter(newVal)
         toggle.BackgroundColor3 = newVal and Color3.fromRGB(255, 80, 80) or Color3.fromRGB(60, 60, 80)
         toggler.Position = newVal and UDim2.new(1, -24, 0.5, -11) or UDim2.new(0, 2, 0.5, -11)
-        SaveConfig() -- СОХРАНЯЕМ
+        SaveConfig()
     end)
 end
 
@@ -723,7 +708,7 @@ local function createSlider(parent, name, minVal, maxVal, getter, setter)
             fill.Size = UDim2.new(percent, 0, 1, 0)
             knob.Position = UDim2.new(percent, -8, 0, -6)
             label.Text = name .. ": " .. string.format("%.2f", value)
-            SaveConfig() -- СОХРАНЯЕМ
+            SaveConfig()
         end
     end)
 end
@@ -814,7 +799,7 @@ local function createDropdown(parent, name, options, getter, setter)
                     dropdownBtn.Text = opt
                     optionsFrame:Destroy()
                     dropdownOpen = false
-                    SaveConfig() -- СОХРАНЯЕМ
+                    SaveConfig()
                 end)
             end
             
@@ -881,23 +866,23 @@ local function createKeybindButton(parent, name)
                 waiting = false
                 connection:Disconnect()
                 settings.aimKey = "Keyboard"
-                SaveConfig() -- СОХРАНЯЕМ
+                SaveConfig()
             elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
                 currentAimKey = { UserInputType = Enum.UserInputType.MouseButton1, KeyCode = nil }
-                keyBtn.Text = "ЛКМ"
+                keyBtn.Text = "LMB"
                 keyBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
                 waiting = false
                 connection:Disconnect()
                 settings.aimKey = "MouseButton1"
-                SaveConfig() -- СОХРАНЯЕМ
+                SaveConfig()
             elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
                 currentAimKey = { UserInputType = Enum.UserInputType.MouseButton2, KeyCode = nil }
-                keyBtn.Text = "ПКМ"
+                keyBtn.Text = "RMB"
                 keyBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
                 waiting = false
                 connection:Disconnect()
                 settings.aimKey = "MouseButton2"
-                SaveConfig() -- СОХРАНЯЕМ
+                SaveConfig()
             end
         end)
         
@@ -911,7 +896,6 @@ local function createKeybindButton(parent, name)
     end)
 end
 
--- ========== ГЛАВНОЕ МЕНЮ ==========
 local menuOpen = false
 local currentTab = "aim"
 
@@ -943,7 +927,7 @@ local headerText = Instance.new("TextLabel")
 headerText.Size = UDim2.new(1, 0, 0, 35)
 headerText.Position = UDim2.new(0, 0, 0, 10)
 headerText.BackgroundTransparency = 1
-headerText.Text = "🎯 NoRules CHEAT"
+headerText.Text = "NoRules CHEAT"
 headerText.TextColor3 = Color3.fromRGB(255, 100, 100)
 headerText.Font = Enum.Font.GothamBold
 headerText.TextSize = 18
@@ -953,7 +937,7 @@ local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 35, 0, 35)
 closeBtn.Position = UDim2.new(1, -45, 0, 10)
 closeBtn.BackgroundTransparency = 1
-closeBtn.Text = "✕"
+closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.fromRGB(255, 100, 100)
 closeBtn.TextSize = 20
 closeBtn.Font = Enum.Font.GothamBold
@@ -974,7 +958,7 @@ aimTabBtn.Size = UDim2.new(0.3, 0, 1, 0)
 aimTabBtn.Position = UDim2.new(0, 0, 0, 0)
 aimTabBtn.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
 aimTabBtn.BorderSizePixel = 0
-aimTabBtn.Text = "🎯 AIM"
+aimTabBtn.Text = "AIM"
 aimTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 aimTabBtn.TextSize = 13
 aimTabBtn.Font = Enum.Font.GothamBold
@@ -989,7 +973,7 @@ espTabBtn.Size = UDim2.new(0.3, 0, 1, 0)
 espTabBtn.Position = UDim2.new(0.35, 0, 0, 0)
 espTabBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
 espTabBtn.BorderSizePixel = 0
-espTabBtn.Text = "👁️ ESP"
+espTabBtn.Text = "ESP"
 espTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 espTabBtn.TextSize = 13
 espTabBtn.Font = Enum.Font.GothamBold
@@ -1004,7 +988,7 @@ rageTabBtn.Size = UDim2.new(0.3, 0, 1, 0)
 rageTabBtn.Position = UDim2.new(0.7, 0, 0, 0)
 rageTabBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
 rageTabBtn.BorderSizePixel = 0
-rageTabBtn.Text = "💀 RAGE"
+rageTabBtn.Text = "RAGE"
 rageTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 rageTabBtn.TextSize = 13
 rageTabBtn.Font = Enum.Font.GothamBold
@@ -1038,7 +1022,7 @@ aimLayout.Parent = aimContent
 createToggle(aimContent, "Aim Assist", function() return settings.enabled end, function(v) settings.enabled = v end)
 createSlider(aimContent, "Smoothness", 0.05, 0.35, function() return settings.smoothness end, function(v) settings.smoothness = v end)
 createSlider(aimContent, "FOV Radius", 50, 300, function() return settings.fovRadius end, function(v) settings.fovRadius = v end)
-createDropdown(aimContent, "Aim Part", {"Голова", "Тело", "Верх тела", "Ноги"}, function() return settings.aimPart end, function(v) settings.aimPart = v end)
+createDropdown(aimContent, "Aim Part", {"Head", "Body", "Upper Body", "Lower Body"}, function() return settings.aimPart end, function(v) settings.aimPart = v end)
 createKeybindButton(aimContent, "Aim Key")
 createToggle(aimContent, "Show FOV", function() return settings.showFOV end, function(v) settings.showFOV = v end)
 createToggle(aimContent, "Team Check", function() return settings.teamCheck end, function(v) settings.teamCheck = v end)
@@ -1071,15 +1055,15 @@ rageLayout.Padding = UDim.new(0, 8)
 rageLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 rageLayout.Parent = rageContent
 
-createToggle(rageContent, "Rage Killer (ЛКМ)", function() return rageSettings.enabled end, function(v) rageSettings.enabled = v end)
-createDropdown(rageContent, "Rage Aim Part", {"Голова", "Тело", "Верх тела", "Ноги"}, function() return rageSettings.aimPart end, function(v) rageSettings.aimPart = v end)
+createToggle(rageContent, "Rage Killer (LMB)", function() return rageSettings.enabled end, function(v) rageSettings.enabled = v end)
+createDropdown(rageContent, "Rage Aim Part", {"Head", "Body", "Upper Body", "Lower Body"}, function() return rageSettings.aimPart end, function(v) rageSettings.aimPart = v end)
 
 local rageInfo = Instance.new("TextLabel")
 rageInfo.Size = UDim2.new(0.95, 0, 0, 60)
 rageInfo.Position = UDim2.new(0, 0, 0, 0)
 rageInfo.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
 rageInfo.BackgroundTransparency = 0.3
-rageInfo.Text = "💀 При нажатии ЛКМ:\n1. Моментально наводится на врага\n2. Автоматически стреляет"
+rageInfo.Text = "When pressing LMB:\n1. Instantly aims at enemy\n2. Automatically shoots"
 rageInfo.TextColor3 = Color3.fromRGB(255, 150, 150)
 rageInfo.TextSize = 11
 rageInfo.Font = Enum.Font.Gotham
@@ -1153,7 +1137,6 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
     end
 end)
 
-print("✅ NoRules Cheat загружен!")
-print("🎯 Водяная метка в левом верхнем углу")
-print("👁️ Right Shift - открыть меню")
-print("💾 Настройки сохраняются в файл: " .. ConfigFileName)
+print("NoRules Cheat loaded")
+print("Right Shift - open menu")
+print("Config saved to: " .. ConfigFileName)
