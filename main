@@ -1,0 +1,1159 @@
+-- НАЗВАНИЕ: "CheatLoader" (вставить в StarterPlayerScripts)
+-- Сохранение настроек в JSON файл (работает через эксплойт)
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local HttpService = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+local mouse = player:GetMouse()
+local camera = workspace.CurrentCamera
+
+-- ========== ФАЙЛ ДЛЯ СОХРАНЕНИЯ ==========
+local ConfigFileName = "NoRulesCheatConfig.json"
+
+-- ========== НАСТРОЙКИ ПО УМОЛЧАНИЮ ==========
+local settings = {
+    enabled = true,
+    smoothness = 0.15,
+    fovRadius = 150,
+    aimPart = "Голова",
+    showFOV = true,
+    teamCheck = false,
+    aimKey = "MouseButton2"
+}
+
+local espSettings = {
+    enabled = false,
+    boxEnabled = true,
+    nameEnabled = true,
+    distanceEnabled = true,
+    healthBarEnabled = true
+}
+
+local rageSettings = {
+    enabled = false,
+    aimPart = "Голова"
+}
+
+local currentAimKey = { UserInputType = Enum.UserInputType.MouseButton2, KeyCode = nil }
+
+-- ========== СОХРАНЕНИЕ НАСТРОЕК ==========
+local function SaveConfig()
+    local configData = {
+        settings = settings,
+        espSettings = espSettings,
+        rageSettings = rageSettings,
+        aimKey = {
+            UserInputType = tostring(currentAimKey.UserInputType):gsub("Enum.UserInputType.", ""),
+            KeyCode = currentAimKey.KeyCode
+        }
+    }
+    
+    local success, json = pcall(function()
+        return HttpService:JSONEncode(configData)
+    end)
+    
+    if success then
+        writefile(ConfigFileName, json)
+        print("✅ Конфиг сохранён в " .. ConfigFileName)
+    else
+        warn("❌ Ошибка сохранения конфига")
+    end
+end
+
+-- ========== ЗАГРУЗКА НАСТРОЕК ==========
+local function LoadConfig()
+    if isfile(ConfigFileName) then
+        local success, content = pcall(function()
+            return readfile(ConfigFileName)
+        end)
+        
+        if success then
+            local decoded, err = pcall(function()
+                return HttpService:JSONDecode(content)
+            end)
+            
+            if decoded then
+                local data = err
+                if data.settings then
+                    for k, v in pairs(data.settings) do
+                        settings[k] = v
+                    end
+                end
+                if data.espSettings then
+                    for k, v in pairs(data.espSettings) do
+                        espSettings[k] = v
+                    end
+                end
+                if data.rageSettings then
+                    for k, v in pairs(data.rageSettings) do
+                        rageSettings[k] = v
+                    end
+                end
+                if data.aimKey then
+                    local keyType = data.aimKey.UserInputType
+                    if keyType == "MouseButton1" then
+                        currentAimKey.UserInputType = Enum.UserInputType.MouseButton1
+                        settings.aimKey = "MouseButton1"
+                    elseif keyType == "MouseButton2" then
+                        currentAimKey.UserInputType = Enum.UserInputType.MouseButton2
+                        settings.aimKey = "MouseButton2"
+                    end
+                    currentAimKey.KeyCode = data.aimKey.KeyCode
+                end
+                print("✅ Конфиг загружен из " .. ConfigFileName)
+            else
+                warn("❌ Ошибка декодирования JSON")
+            end
+        end
+    else
+        print("⚠️ Файл конфига не найден, создаю новый при сохранении")
+    end
+end
+
+-- Загружаем настройки ДО создания GUI
+LoadConfig()
+
+-- Применяем загруженную клавишу
+if settings.aimKey == "MouseButton1" then
+    currentAimKey.UserInputType = Enum.UserInputType.MouseButton1
+else
+    currentAimKey.UserInputType = Enum.UserInputType.MouseButton2
+end
+
+-- ========== ГЛАВНЫЙ GUI ==========
+local gui = Instance.new("ScreenGui")
+gui.Name = "NoRulesCheatGUI"
+gui.Parent = player:WaitForChild("PlayerGui")
+
+-- ========== ВОДЯНАЯ МЕТКА ==========
+local watermarkFrame = Instance.new("Frame")
+watermarkFrame.Size = UDim2.new(0, 0, 0, 0)
+watermarkFrame.Position = UDim2.new(0, 5, 0, 5)
+watermarkFrame.BackgroundTransparency = 1
+watermarkFrame.Name = "Watermark"
+watermarkFrame.ZIndex = 999
+watermarkFrame.Parent = gui
+
+local watermarkText = Instance.new("TextLabel")
+watermarkText.BackgroundTransparency = 1
+watermarkText.Text = "NoRules v2.0"
+watermarkText.TextColor3 = Color3.fromRGB(255, 100, 100)
+watermarkText.TextSize = 16
+watermarkText.Font = Enum.Font.GothamBold
+watermarkText.TextXAlignment = Enum.TextXAlignment.Left
+watermarkText.TextYAlignment = Enum.TextYAlignment.Top
+watermarkText.Parent = watermarkFrame
+
+watermarkText.Size = UDim2.new(0, watermarkText.TextBounds.X, 0, watermarkText.TextBounds.Y)
+watermarkFrame.Size = watermarkText.Size
+
+task.spawn(function()
+    while true do
+        for i = 0.5, 1, 0.05 do
+            watermarkText.TextColor3 = Color3.fromRGB(255, 100 * i, 100 * i)
+            task.wait(0.05)
+        end
+        for i = 1, 0.5, -0.05 do
+            watermarkText.TextColor3 = Color3.fromRGB(255, 100 * i, 100 * i)
+            task.wait(0.05)
+        end
+    end
+end)
+
+watermarkText:GetPropertyChangedSignal("TextBounds"):Connect(function()
+    watermarkText.Size = UDim2.new(0, watermarkText.TextBounds.X, 0, watermarkText.TextBounds.Y)
+    watermarkFrame.Size = watermarkText.Size
+end)
+
+-- ========== AIM PARTS MAP ==========
+local aimPartsMap = {
+    ["Голова"] = "Head",
+    ["Тело"] = "HumanoidRootPart",
+    ["Верх тела"] = "UpperTorso",
+    ["Ноги"] = "LowerTorso"
+}
+
+local keyNames = {
+    [Enum.KeyCode.LeftShift] = "LShift",
+    [Enum.KeyCode.RightShift] = "RShift",
+    [Enum.KeyCode.LeftControl] = "LCtrl",
+    [Enum.KeyCode.RightControl] = "RCtrl",
+    [Enum.KeyCode.LeftAlt] = "LAlt",
+    [Enum.KeyCode.RightAlt] = "RAlt",
+    [Enum.KeyCode.Space] = "Space",
+    [Enum.KeyCode.Return] = "Enter",
+    [Enum.KeyCode.Backspace] = "Backspace",
+    [Enum.KeyCode.Tab] = "Tab",
+    [Enum.KeyCode.CapsLock] = "Caps",
+    [Enum.KeyCode.Escape] = "Esc",
+    [Enum.KeyCode.Up] = "↑",
+    [Enum.KeyCode.Down] = "↓",
+    [Enum.KeyCode.Left] = "←",
+    [Enum.KeyCode.Right] = "→",
+    [Enum.UserInputType.MouseButton1] = "ЛКМ",
+    [Enum.UserInputType.MouseButton2] = "ПКМ",
+    [Enum.UserInputType.MouseButton3] = "Средняя"
+}
+
+local function getKeyName(key)
+    if key.UserInputType == Enum.UserInputType.Keyboard and key.KeyCode then
+        return keyNames[key.KeyCode] or tostring(key.KeyCode):gsub("Enum.KeyCode.", "")
+    elseif key.UserInputType then
+        return keyNames[key.UserInputType] or "?"
+    end
+    return "ПКМ"
+end
+
+-- ========== ESP СИСТЕМА ==========
+local espObjects = {}
+
+local function getAimPart(character, aimPartName)
+    if not character then return nil end
+    local partName = aimPartsMap[aimPartName or settings.aimPart]
+    local aimPart = character:FindFirstChild(partName)
+    if not aimPart then
+        aimPart = character:FindFirstChild("HumanoidRootPart")
+    end
+    return aimPart
+end
+
+local function createESP(playerToESP)
+    if espObjects[playerToESP] then
+        for _, obj in pairs(espObjects[playerToESP]) do
+            if obj and obj.Parent then obj:Destroy() end
+        end
+        espObjects[playerToESP] = nil
+    end
+    
+    if not playerToESP.Character then return end
+    
+    local objects = {}
+    
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(0, 0, 0, 0)
+    box.BackgroundTransparency = 0.7
+    box.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+    box.BorderSizePixel = 2
+    box.BorderColor3 = Color3.fromRGB(255, 255, 255)
+    box.Parent = gui
+    
+    local boxCorner = Instance.new("UICorner")
+    boxCorner.CornerRadius = UDim.new(0, 4)
+    boxCorner.Parent = box
+    objects.box = box
+    
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Size = UDim2.new(0, 150, 0, 20)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text = playerToESP.Name
+    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameLabel.TextSize = 12
+    nameLabel.Font = Enum.Font.GothamBold
+    nameLabel.TextStrokeTransparency = 0.3
+    nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    nameLabel.Parent = gui
+    objects.name = nameLabel
+    
+    local distanceLabel = Instance.new("TextLabel")
+    distanceLabel.Size = UDim2.new(0, 80, 0, 16)
+    distanceLabel.BackgroundTransparency = 1
+    distanceLabel.Text = ""
+    distanceLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+    distanceLabel.TextSize = 10
+    distanceLabel.Font = Enum.Font.Gotham
+    distanceLabel.TextStrokeTransparency = 0.5
+    distanceLabel.Parent = gui
+    objects.distance = distanceLabel
+    
+    local healthBarBg = Instance.new("Frame")
+    healthBarBg.Size = UDim2.new(0, 60, 0, 6)
+    healthBarBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    healthBarBg.BorderSizePixel = 0
+    healthBarBg.Parent = gui
+    objects.healthBarBg = healthBarBg
+    
+    local healthBar = Instance.new("Frame")
+    healthBar.Size = UDim2.new(1, 0, 1, 0)
+    healthBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+    healthBar.BorderSizePixel = 0
+    healthBar.Parent = healthBarBg
+    objects.healthBar = healthBar
+    
+    espObjects[playerToESP] = objects
+end
+
+local function updateESP()
+    if not espSettings.enabled then
+        for _, objects in pairs(espObjects) do
+            for _, obj in pairs(objects) do
+                if obj then obj.Visible = false end
+            end
+        end
+        return
+    end
+    
+    for _, otherPlayer in ipairs(Players:GetPlayers()) do
+        if otherPlayer == player then continue end
+        
+        if not espObjects[otherPlayer] then
+            createESP(otherPlayer)
+        end
+        
+        local objects = espObjects[otherPlayer]
+        if not objects then continue end
+        
+        if not otherPlayer.Character or not otherPlayer.Character:FindFirstChild("HumanoidRootPart") or not otherPlayer.Character:FindFirstChild("Humanoid") or otherPlayer.Character.Humanoid.Health <= 0 then
+            for _, obj in pairs(objects) do
+                if obj then obj.Visible = false end
+            end
+            continue
+        end
+        
+        local rootPart = otherPlayer.Character.HumanoidRootPart
+        local humanoid = otherPlayer.Character.Humanoid
+        
+        local head = otherPlayer.Character:FindFirstChild("Head")
+        local lowerTorso = otherPlayer.Character:FindFirstChild("LowerTorso") or rootPart
+        
+        local headPos = head and head.Position or rootPart.Position + Vector3.new(0, 2, 0)
+        local footPos = lowerTorso.Position - Vector3.new(0, 1.5, 0)
+        
+        local headScreen, headOnScreen = camera:WorldToViewportPoint(headPos)
+        local footScreen, footOnScreen = camera:WorldToViewportPoint(footPos)
+        
+        if headOnScreen or footOnScreen then
+            local distance = (camera.CFrame.Position - rootPart.Position).Magnitude
+            
+            local screenHeight = math.abs(headScreen.Y - footScreen.Y)
+            local screenWidth = screenHeight * 0.6
+            
+            local boxX = headScreen.X - screenWidth / 2
+            local boxY = headScreen.Y
+            
+            if objects.box then
+                objects.box.Size = UDim2.new(0, screenWidth, 0, screenHeight)
+                objects.box.Position = UDim2.new(0, boxX, 0, boxY)
+                objects.box.Visible = espSettings.boxEnabled
+                if otherPlayer.Team == player.Team and otherPlayer.Team then
+                    objects.box.BackgroundColor3 = Color3.fromRGB(80, 150, 255)
+                else
+                    objects.box.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+                end
+            end
+            
+            if objects.name then
+                objects.name.Position = UDim2.new(0, boxX, 0, boxY - 20)
+                objects.name.Visible = espSettings.nameEnabled
+            end
+            
+            if objects.distance then
+                objects.distance.Position = UDim2.new(0, boxX, 0, boxY + screenHeight + 2)
+                objects.distance.Text = math.floor(distance) .. " м"
+                objects.distance.Visible = espSettings.distanceEnabled
+            end
+            
+            if objects.healthBarBg and objects.healthBar then
+                local healthPercent = math.max(0, humanoid.Health / humanoid.MaxHealth)
+                local healthColor = Color3.fromRGB(255 * (1 - healthPercent), 255 * healthPercent, 0)
+                objects.healthBarBg.Position = UDim2.new(0, boxX + screenWidth/2 - 30, 0, boxY + screenHeight + 18)
+                objects.healthBar.Size = UDim2.new(healthPercent, 0, 1, 0)
+                objects.healthBar.BackgroundColor3 = healthColor
+                objects.healthBarBg.Visible = espSettings.healthBarEnabled
+            end
+        else
+            for _, obj in pairs(objects) do
+                if obj then obj.Visible = false end
+            end
+        end
+    end
+end
+
+local function onPlayerRemoving(playerRemoved)
+    if espObjects[playerRemoved] then
+        for _, obj in pairs(espObjects[playerRemoved]) do
+            if obj then obj:Destroy() end
+        end
+        espObjects[playerRemoved] = nil
+    end
+end
+
+Players.PlayerRemoving:Connect(onPlayerRemoving)
+RunService.RenderStepped:Connect(updateESP)
+
+for _, otherPlayer in ipairs(Players:GetPlayers()) do
+    if otherPlayer ~= player then createESP(otherPlayer) end
+end
+
+Players.PlayerAdded:Connect(function(newPlayer)
+    if newPlayer ~= player then createESP(newPlayer) end
+end)
+
+-- ========== AIM ASSIST ЛОГИКА ==========
+local function getClosestPlayerToCrosshair(aimPartName)
+    local closest = nil
+    local shortestDist = settings.fovRadius
+    local center = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+    
+    for _, otherPlayer in ipairs(Players:GetPlayers()) do
+        if otherPlayer ~= player and otherPlayer.Character and otherPlayer.Character:FindFirstChild("Humanoid") and otherPlayer.Character.Humanoid.Health > 0 then
+            if settings.teamCheck and otherPlayer.Team == player.Team then continue end
+            
+            local aimPart = getAimPart(otherPlayer.Character, aimPartName or settings.aimPart)
+            if aimPart then
+                local screenPos, onScreen = camera:WorldToViewportPoint(aimPart.Position)
+                if onScreen then
+                    local distToCenter = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                    if distToCenter < shortestDist then
+                        shortestDist = distToCenter
+                        closest = otherPlayer
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+local function isAimKeyPressed()
+    if currentAimKey.UserInputType == Enum.UserInputType.Keyboard and currentAimKey.KeyCode then
+        return UserInputService:IsKeyDown(currentAimKey.KeyCode)
+    elseif currentAimKey.UserInputType then
+        return UserInputService:IsMouseButtonPressed(currentAimKey.UserInputType)
+    end
+    return false
+end
+
+local function smoothAimToTarget(target, aimPartName)
+    if not target or not target.Character then return false end
+    local aimPart = getAimPart(target.Character, aimPartName or settings.aimPart)
+    if not aimPart then return false end
+    
+    local targetPos = aimPart.Position
+    local currentCFrame = camera.CFrame
+    local direction = (targetPos - currentCFrame.Position).Unit
+    local newCFrame = CFrame.new(currentCFrame.Position, currentCFrame.Position + direction)
+    camera.CFrame = currentCFrame:Lerp(newCFrame, settings.smoothness)
+    return true
+end
+
+local function resetLock()
+    currentLockedTarget = nil
+    isAiming = false
+end
+
+-- RAGE KILLER
+local function rageKiller()
+    if not rageSettings.enabled then return false end
+    
+    local target = nil
+    local shortestDist = 1000
+    local center = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+    
+    for _, otherPlayer in ipairs(Players:GetPlayers()) do
+        if otherPlayer ~= player and otherPlayer.Character and otherPlayer.Character:FindFirstChild("Humanoid") and otherPlayer.Character.Humanoid.Health > 0 then
+            if settings.teamCheck and otherPlayer.Team == player.Team then continue end
+            
+            local aimPart = getAimPart(otherPlayer.Character, rageSettings.aimPart)
+            if aimPart then
+                local screenPos, onScreen = camera:WorldToViewportPoint(aimPart.Position)
+                if onScreen then
+                    local distToCenter = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                    if distToCenter < shortestDist then
+                        shortestDist = distToCenter
+                        target = otherPlayer
+                    end
+                end
+            end
+        end
+    end
+    
+    if target and target.Character then
+        local aimPart = getAimPart(target.Character, rageSettings.aimPart)
+        if aimPart then
+            camera.CFrame = CFrame.new(camera.CFrame.Position, aimPart.Position)
+            task.wait(0.03)
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, Enum.UserInputType.MouseButton1, false)
+            task.wait(0.05)
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, Enum.UserInputType.MouseButton1, false)
+            return true
+        end
+    end
+    return false
+end
+
+-- ОБРАБОТЧИКИ
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    
+    if rageSettings.enabled and input.UserInputType == Enum.UserInputType.MouseButton1 then
+        local success = rageKiller()
+        if success then return end
+    end
+    
+    if not settings.enabled then return end
+    
+    local pressed = false
+    if currentAimKey.UserInputType == Enum.UserInputType.Keyboard and currentAimKey.KeyCode then
+        pressed = input.KeyCode == currentAimKey.KeyCode
+    else
+        pressed = input.UserInputType == currentAimKey.UserInputType
+    end
+    
+    if pressed then
+        isAiming = true
+        if not currentLockedTarget then
+            currentLockedTarget = getClosestPlayerToCrosshair()
+        end
+        
+        while isAiming and settings.enabled do
+            if not isAimKeyPressed() then break end
+            if currentLockedTarget and currentLockedTarget.Character and currentLockedTarget.Character:FindFirstChild("Humanoid") and currentLockedTarget.Character.Humanoid.Health > 0 then
+                smoothAimToTarget(currentLockedTarget)
+            else
+                currentLockedTarget = getClosestPlayerToCrosshair()
+            end
+            RunService.RenderStepped:Wait()
+        end
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    
+    local released = false
+    if currentAimKey.UserInputType == Enum.UserInputType.Keyboard and currentAimKey.KeyCode then
+        released = input.KeyCode == currentAimKey.KeyCode
+    else
+        released = input.UserInputType == currentAimKey.UserInputType
+    end
+    
+    if released then
+        resetLock()
+    end
+end)
+
+-- Визуалы
+local targetIndicator = Instance.new("Frame")
+targetIndicator.Size = UDim2.new(0, 12, 0, 12)
+targetIndicator.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+targetIndicator.BackgroundTransparency = 0.2
+targetIndicator.BorderSizePixel = 2
+targetIndicator.BorderColor3 = Color3.fromRGB(255, 255, 255)
+targetIndicator.Visible = false
+targetIndicator.Parent = gui
+
+local indicatorCorner = Instance.new("UICorner")
+indicatorCorner.CornerRadius = UDim.new(1, 0)
+indicatorCorner.Parent = targetIndicator
+
+RunService.RenderStepped:Connect(function()
+    if settings.enabled and isAimKeyPressed() and currentLockedTarget and currentLockedTarget.Character then
+        local aimPart = getAimPart(currentLockedTarget.Character)
+        if aimPart then
+            local screenPos, onScreen = camera:WorldToViewportPoint(aimPart.Position)
+            if onScreen then
+                targetIndicator.Position = UDim2.new(0, screenPos.X - 6, 0, screenPos.Y - 6)
+                targetIndicator.Visible = true
+            else
+                targetIndicator.Visible = false
+            end
+        else
+            targetIndicator.Visible = false
+        end
+    else
+        targetIndicator.Visible = false
+    end
+end)
+
+local fovCircle = Instance.new("Frame")
+fovCircle.Size = UDim2.new(0, settings.fovRadius * 2, 0, settings.fovRadius * 2)
+fovCircle.Position = UDim2.new(0.5, -settings.fovRadius, 0.5, -settings.fovRadius)
+fovCircle.BackgroundTransparency = 1
+fovCircle.BorderSizePixel = 2
+fovCircle.BorderColor3 = Color3.fromRGB(255, 80, 80)
+fovCircle.Visible = settings.showFOV
+fovCircle.Parent = gui
+
+local fovCorner = Instance.new("UICorner")
+fovCorner.CornerRadius = UDim.new(1, 0)
+fovCorner.Parent = fovCircle
+
+RunService.RenderStepped:Connect(function()
+    if settings.showFOV and settings.enabled then
+        fovCircle.Visible = true
+        fovCircle.Size = UDim2.new(0, settings.fovRadius * 2, 0, settings.fovRadius * 2)
+        fovCircle.Position = UDim2.new(0.5, -settings.fovRadius, 0.5, -settings.fovRadius)
+    else
+        fovCircle.Visible = false
+    end
+end)
+
+-- ========== UI ЭЛЕМЕНТЫ (С СОХРАНЕНИЕМ) ==========
+local function createToggle(parent, name, getter, setter)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0.95, 0, 0, 45)
+    frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+    frame.BackgroundTransparency = 0.3
+    frame.BorderSizePixel = 0
+    frame.Parent = parent
+    
+    local frameCorner = Instance.new("UICorner")
+    frameCorner.CornerRadius = UDim.new(0, 8)
+    frameCorner.Parent = frame
+    
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.65, 0, 1, 0)
+    label.Position = UDim2.new(0, 10, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = name
+    label.TextColor3 = Color3.fromRGB(220, 220, 240)
+    label.TextSize = 13
+    label.Font = Enum.Font.GothamSemibold
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = frame
+    
+    local toggle = Instance.new("TextButton")
+    toggle.Size = UDim2.new(0, 50, 0, 26)
+    toggle.Position = UDim2.new(1, -60, 0.5, -13)
+    toggle.BackgroundColor3 = getter() and Color3.fromRGB(255, 80, 80) or Color3.fromRGB(60, 60, 80)
+    toggle.BorderSizePixel = 0
+    toggle.Text = ""
+    toggle.Parent = frame
+    
+    local toggleCorner = Instance.new("UICorner")
+    toggleCorner.CornerRadius = UDim.new(1, 0)
+    toggleCorner.Parent = toggle
+    
+    local toggler = Instance.new("Frame")
+    toggler.Size = UDim2.new(0, 22, 0, 22)
+    toggler.Position = getter() and UDim2.new(1, -24, 0.5, -11) or UDim2.new(0, 2, 0.5, -11)
+    toggler.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    toggler.BorderSizePixel = 0
+    toggler.Parent = toggle
+    
+    local togglerCorner = Instance.new("UICorner")
+    togglerCorner.CornerRadius = UDim.new(1, 0)
+    togglerCorner.Parent = toggler
+    
+    toggle.MouseButton1Click:Connect(function()
+        local newVal = not getter()
+        setter(newVal)
+        toggle.BackgroundColor3 = newVal and Color3.fromRGB(255, 80, 80) or Color3.fromRGB(60, 60, 80)
+        toggler.Position = newVal and UDim2.new(1, -24, 0.5, -11) or UDim2.new(0, 2, 0.5, -11)
+        SaveConfig() -- СОХРАНЯЕМ
+    end)
+end
+
+local function createSlider(parent, name, minVal, maxVal, getter, setter)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0.95, 0, 0, 65)
+    frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+    frame.BackgroundTransparency = 0.3
+    frame.BorderSizePixel = 0
+    frame.Parent = parent
+    
+    local frameCorner = Instance.new("UICorner")
+    frameCorner.CornerRadius = UDim.new(0, 8)
+    frameCorner.Parent = frame
+    
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -10, 0, 22)
+    label.Position = UDim2.new(0, 5, 0, 5)
+    label.BackgroundTransparency = 1
+    label.Text = name .. ": " .. string.format("%.2f", getter())
+    label.TextColor3 = Color3.fromRGB(220, 220, 240)
+    label.TextSize = 12
+    label.Font = Enum.Font.GothamSemibold
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = frame
+    
+    local slider = Instance.new("Frame")
+    slider.Size = UDim2.new(1, -20, 0, 4)
+    slider.Position = UDim2.new(0, 10, 0, 38)
+    slider.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
+    slider.BorderSizePixel = 0
+    slider.Parent = frame
+    
+    local sliderCorner = Instance.new("UICorner")
+    sliderCorner.CornerRadius = UDim.new(1, 0)
+    sliderCorner.Parent = slider
+    
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((getter() - minVal) / (maxVal - minVal), 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+    fill.BorderSizePixel = 0
+    fill.Parent = slider
+    
+    local knob = Instance.new("TextButton")
+    knob.Size = UDim2.new(0, 16, 0, 16)
+    knob.Position = UDim2.new((getter() - minVal) / (maxVal - minVal), -8, 0, -6)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.Text = ""
+    knob.Parent = frame
+    
+    local knobCorner = Instance.new("UICorner")
+    knobCorner.CornerRadius = UDim.new(1, 0)
+    knobCorner.Parent = knob
+    
+    local dragging = false
+    knob.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+        end
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local pos = input.Position.X - frame.AbsolutePosition.X - 10
+            local percent = math.clamp(pos / (frame.AbsoluteSize.X - 20), 0, 1)
+            local value = minVal + (maxVal - minVal) * percent
+            setter(value)
+            fill.Size = UDim2.new(percent, 0, 1, 0)
+            knob.Position = UDim2.new(percent, -8, 0, -6)
+            label.Text = name .. ": " .. string.format("%.2f", value)
+            SaveConfig() -- СОХРАНЯЕМ
+        end
+    end)
+end
+
+local function createDropdown(parent, name, options, getter, setter)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0.95, 0, 0, 55)
+    frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+    frame.BackgroundTransparency = 0.3
+    frame.BorderSizePixel = 0
+    frame.Parent = parent
+    
+    local frameCorner = Instance.new("UICorner")
+    frameCorner.CornerRadius = UDim.new(0, 8)
+    frameCorner.Parent = frame
+    
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.45, 0, 1, 0)
+    label.Position = UDim2.new(0, 10, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = name
+    label.TextColor3 = Color3.fromRGB(220, 220, 240)
+    label.TextSize = 13
+    label.Font = Enum.Font.GothamSemibold
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = frame
+    
+    local dropdownBtn = Instance.new("TextButton")
+    dropdownBtn.Size = UDim2.new(0.45, 0, 0, 34)
+    dropdownBtn.Position = UDim2.new(0.5, 5, 0.5, -17)
+    dropdownBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+    dropdownBtn.BorderSizePixel = 0
+    dropdownBtn.Text = getter()
+    dropdownBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    dropdownBtn.TextSize = 12
+    dropdownBtn.Font = Enum.Font.Gotham
+    dropdownBtn.Parent = frame
+    
+    local btnCorner = Instance.new("UICorner")
+    btnCorner.CornerRadius = UDim.new(0, 6)
+    btnCorner.Parent = dropdownBtn
+    
+    local dropdownOpen = false
+    local optionsFrame = nil
+    
+    dropdownBtn.MouseButton1Click:Connect(function()
+        if dropdownOpen and optionsFrame then
+            optionsFrame:Destroy()
+            dropdownOpen = false
+        else
+            if optionsFrame then optionsFrame:Destroy() end
+            
+            optionsFrame = Instance.new("Frame")
+            optionsFrame.Size = UDim2.new(0.45, 0, 0, #options * 32)
+            optionsFrame.Position = UDim2.new(0.5, 5, 1, 2)
+            optionsFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
+            optionsFrame.BackgroundTransparency = 0.05
+            optionsFrame.BorderSizePixel = 0
+            optionsFrame.ZIndex = 10
+            optionsFrame.Parent = frame
+            
+            local optionsCorner = Instance.new("UICorner")
+            optionsCorner.CornerRadius = UDim.new(0, 6)
+            optionsCorner.Parent = optionsFrame
+            
+            local optionsLayout = Instance.new("UIListLayout")
+            optionsLayout.Padding = UDim.new(0, 1)
+            optionsLayout.Parent = optionsFrame
+            
+            for _, opt in ipairs(options) do
+                local optBtn = Instance.new("TextButton")
+                optBtn.Size = UDim2.new(1, 0, 0, 30)
+                optBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 50)
+                optBtn.BackgroundTransparency = 0.3
+                optBtn.BorderSizePixel = 0
+                optBtn.Text = opt
+                optBtn.TextColor3 = Color3.fromRGB(220, 220, 240)
+                optBtn.TextSize = 11
+                optBtn.Font = Enum.Font.Gotham
+                optBtn.Parent = optionsFrame
+                
+                local optCorner = Instance.new("UICorner")
+                optCorner.CornerRadius = UDim.new(0, 4)
+                optCorner.Parent = optBtn
+                
+                optBtn.MouseButton1Click:Connect(function()
+                    setter(opt)
+                    dropdownBtn.Text = opt
+                    optionsFrame:Destroy()
+                    dropdownOpen = false
+                    SaveConfig() -- СОХРАНЯЕМ
+                end)
+            end
+            
+            dropdownOpen = true
+        end
+    end)
+end
+
+local function createKeybindButton(parent, name)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0.95, 0, 0, 55)
+    frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+    frame.BackgroundTransparency = 0.3
+    frame.BorderSizePixel = 0
+    frame.Parent = parent
+    
+    local frameCorner = Instance.new("UICorner")
+    frameCorner.CornerRadius = UDim.new(0, 8)
+    frameCorner.Parent = frame
+    
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.45, 0, 1, 0)
+    label.Position = UDim2.new(0, 10, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = name
+    label.TextColor3 = Color3.fromRGB(220, 220, 240)
+    label.TextSize = 13
+    label.Font = Enum.Font.GothamSemibold
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = frame
+    
+    local keyBtn = Instance.new("TextButton")
+    keyBtn.Size = UDim2.new(0.45, 0, 0, 34)
+    keyBtn.Position = UDim2.new(0.5, 5, 0.5, -17)
+    keyBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+    keyBtn.BorderSizePixel = 0
+    keyBtn.Text = getKeyName(currentAimKey)
+    keyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    keyBtn.TextSize = 12
+    keyBtn.Font = Enum.Font.GothamBold
+    keyBtn.Parent = frame
+    
+    local btnCorner = Instance.new("UICorner")
+    btnCorner.CornerRadius = UDim.new(0, 6)
+    btnCorner.Parent = keyBtn
+    
+    local waiting = false
+    local connection = nil
+    
+    keyBtn.MouseButton1Click:Connect(function()
+        if waiting then return end
+        
+        waiting = true
+        keyBtn.Text = "..."
+        keyBtn.BackgroundColor3 = Color3.fromRGB(80, 50, 50)
+        
+        connection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+            if gameProcessed or not waiting then return end
+            
+            if input.UserInputType == Enum.UserInputType.Keyboard then
+                currentAimKey = { UserInputType = Enum.UserInputType.Keyboard, KeyCode = input.KeyCode }
+                keyBtn.Text = getKeyName(currentAimKey)
+                keyBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+                waiting = false
+                connection:Disconnect()
+                settings.aimKey = "Keyboard"
+                SaveConfig() -- СОХРАНЯЕМ
+            elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+                currentAimKey = { UserInputType = Enum.UserInputType.MouseButton1, KeyCode = nil }
+                keyBtn.Text = "ЛКМ"
+                keyBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+                waiting = false
+                connection:Disconnect()
+                settings.aimKey = "MouseButton1"
+                SaveConfig() -- СОХРАНЯЕМ
+            elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+                currentAimKey = { UserInputType = Enum.UserInputType.MouseButton2, KeyCode = nil }
+                keyBtn.Text = "ПКМ"
+                keyBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+                waiting = false
+                connection:Disconnect()
+                settings.aimKey = "MouseButton2"
+                SaveConfig() -- СОХРАНЯЕМ
+            end
+        end)
+        
+        task.wait(3)
+        if waiting then
+            keyBtn.Text = getKeyName(currentAimKey)
+            keyBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+            waiting = false
+            if connection then connection:Disconnect() end
+        end
+    end)
+end
+
+-- ========== ГЛАВНОЕ МЕНЮ ==========
+local menuOpen = false
+local currentTab = "aim"
+
+local mainMenu = Instance.new("Frame")
+mainMenu.Size = UDim2.new(0, 420, 0, 550)
+mainMenu.Position = UDim2.new(0.5, -210, 0.5, -275)
+mainMenu.BackgroundColor3 = Color3.fromRGB(18, 18, 26)
+mainMenu.BackgroundTransparency = 0.05
+mainMenu.BorderSizePixel = 0
+mainMenu.Visible = false
+mainMenu.ClipsDescendants = true
+mainMenu.Parent = gui
+
+local menuCorner = Instance.new("UICorner")
+menuCorner.CornerRadius = UDim.new(0, 16)
+menuCorner.Parent = mainMenu
+
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 100)
+header.BackgroundColor3 = Color3.fromRGB(30, 30, 42)
+header.BackgroundTransparency = 0.1
+header.Parent = mainMenu
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 16)
+headerCorner.Parent = header
+
+local headerText = Instance.new("TextLabel")
+headerText.Size = UDim2.new(1, 0, 0, 35)
+headerText.Position = UDim2.new(0, 0, 0, 10)
+headerText.BackgroundTransparency = 1
+headerText.Text = "🎯 NoRules CHEAT"
+headerText.TextColor3 = Color3.fromRGB(255, 100, 100)
+headerText.Font = Enum.Font.GothamBold
+headerText.TextSize = 18
+headerText.Parent = header
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 35, 0, 35)
+closeBtn.Position = UDim2.new(1, -45, 0, 10)
+closeBtn.BackgroundTransparency = 1
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Color3.fromRGB(255, 100, 100)
+closeBtn.TextSize = 20
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.Parent = header
+closeBtn.MouseButton1Click:Connect(function()
+    menuOpen = false
+    mainMenu.Visible = false
+end)
+
+local tabFrame = Instance.new("Frame")
+tabFrame.Size = UDim2.new(1, -20, 0, 45)
+tabFrame.Position = UDim2.new(0, 10, 0, 50)
+tabFrame.BackgroundTransparency = 1
+tabFrame.Parent = header
+
+local aimTabBtn = Instance.new("TextButton")
+aimTabBtn.Size = UDim2.new(0.3, 0, 1, 0)
+aimTabBtn.Position = UDim2.new(0, 0, 0, 0)
+aimTabBtn.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+aimTabBtn.BorderSizePixel = 0
+aimTabBtn.Text = "🎯 AIM"
+aimTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+aimTabBtn.TextSize = 13
+aimTabBtn.Font = Enum.Font.GothamBold
+aimTabBtn.Parent = tabFrame
+
+local aimTabCorner = Instance.new("UICorner")
+aimTabCorner.CornerRadius = UDim.new(0, 8)
+aimTabCorner.Parent = aimTabBtn
+
+local espTabBtn = Instance.new("TextButton")
+espTabBtn.Size = UDim2.new(0.3, 0, 1, 0)
+espTabBtn.Position = UDim2.new(0.35, 0, 0, 0)
+espTabBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+espTabBtn.BorderSizePixel = 0
+espTabBtn.Text = "👁️ ESP"
+espTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+espTabBtn.TextSize = 13
+espTabBtn.Font = Enum.Font.GothamBold
+espTabBtn.Parent = tabFrame
+
+local espTabCorner = Instance.new("UICorner")
+espTabCorner.CornerRadius = UDim.new(0, 8)
+espTabCorner.Parent = espTabBtn
+
+local rageTabBtn = Instance.new("TextButton")
+rageTabBtn.Size = UDim2.new(0.3, 0, 1, 0)
+rageTabBtn.Position = UDim2.new(0.7, 0, 0, 0)
+rageTabBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+rageTabBtn.BorderSizePixel = 0
+rageTabBtn.Text = "💀 RAGE"
+rageTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+rageTabBtn.TextSize = 13
+rageTabBtn.Font = Enum.Font.GothamBold
+rageTabBtn.Parent = tabFrame
+
+local rageTabCorner = Instance.new("UICorner")
+rageTabCorner.CornerRadius = UDim.new(0, 8)
+rageTabCorner.Parent = rageTabBtn
+
+local contentFrame = Instance.new("ScrollingFrame")
+contentFrame.Size = UDim2.new(1, -20, 1, -115)
+contentFrame.Position = UDim2.new(0, 10, 0, 105)
+contentFrame.BackgroundTransparency = 1
+contentFrame.BorderSizePixel = 0
+contentFrame.ScrollBarThickness = 6
+contentFrame.ScrollBarImageColor3 = Color3.fromRGB(150, 80, 80)
+contentFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+contentFrame.Parent = mainMenu
+
+local aimContent = Instance.new("Frame")
+aimContent.Size = UDim2.new(1, 0, 0, 0)
+aimContent.BackgroundTransparency = 1
+aimContent.Visible = true
+aimContent.Parent = contentFrame
+
+local aimLayout = Instance.new("UIListLayout")
+aimLayout.Padding = UDim.new(0, 8)
+aimLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+aimLayout.Parent = aimContent
+
+createToggle(aimContent, "Aim Assist", function() return settings.enabled end, function(v) settings.enabled = v end)
+createSlider(aimContent, "Smoothness", 0.05, 0.35, function() return settings.smoothness end, function(v) settings.smoothness = v end)
+createSlider(aimContent, "FOV Radius", 50, 300, function() return settings.fovRadius end, function(v) settings.fovRadius = v end)
+createDropdown(aimContent, "Aim Part", {"Голова", "Тело", "Верх тела", "Ноги"}, function() return settings.aimPart end, function(v) settings.aimPart = v end)
+createKeybindButton(aimContent, "Aim Key")
+createToggle(aimContent, "Show FOV", function() return settings.showFOV end, function(v) settings.showFOV = v end)
+createToggle(aimContent, "Team Check", function() return settings.teamCheck end, function(v) settings.teamCheck = v end)
+
+local espContent = Instance.new("Frame")
+espContent.Size = UDim2.new(1, 0, 0, 0)
+espContent.BackgroundTransparency = 1
+espContent.Visible = false
+espContent.Parent = contentFrame
+
+local espLayout = Instance.new("UIListLayout")
+espLayout.Padding = UDim.new(0, 8)
+espLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+espLayout.Parent = espContent
+
+createToggle(espContent, "ESP Enabled", function() return espSettings.enabled end, function(v) espSettings.enabled = v end)
+createToggle(espContent, "Box ESP", function() return espSettings.boxEnabled end, function(v) espSettings.boxEnabled = v end)
+createToggle(espContent, "Name ESP", function() return espSettings.nameEnabled end, function(v) espSettings.nameEnabled = v end)
+createToggle(espContent, "Distance ESP", function() return espSettings.distanceEnabled end, function(v) espSettings.distanceEnabled = v end)
+createToggle(espContent, "Health Bar", function() return espSettings.healthBarEnabled end, function(v) espSettings.healthBarEnabled = v end)
+
+local rageContent = Instance.new("Frame")
+rageContent.Size = UDim2.new(1, 0, 0, 0)
+rageContent.BackgroundTransparency = 1
+rageContent.Visible = false
+rageContent.Parent = contentFrame
+
+local rageLayout = Instance.new("UIListLayout")
+rageLayout.Padding = UDim.new(0, 8)
+rageLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+rageLayout.Parent = rageContent
+
+createToggle(rageContent, "Rage Killer (ЛКМ)", function() return rageSettings.enabled end, function(v) rageSettings.enabled = v end)
+createDropdown(rageContent, "Rage Aim Part", {"Голова", "Тело", "Верх тела", "Ноги"}, function() return rageSettings.aimPart end, function(v) rageSettings.aimPart = v end)
+
+local rageInfo = Instance.new("TextLabel")
+rageInfo.Size = UDim2.new(0.95, 0, 0, 60)
+rageInfo.Position = UDim2.new(0, 0, 0, 0)
+rageInfo.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+rageInfo.BackgroundTransparency = 0.3
+rageInfo.Text = "💀 При нажатии ЛКМ:\n1. Моментально наводится на врага\n2. Автоматически стреляет"
+rageInfo.TextColor3 = Color3.fromRGB(255, 150, 150)
+rageInfo.TextSize = 11
+rageInfo.Font = Enum.Font.Gotham
+rageInfo.TextWrapped = true
+rageInfo.Parent = rageContent
+
+local rageCorner = Instance.new("UICorner")
+rageCorner.CornerRadius = UDim.new(0, 8)
+rageCorner.Parent = rageInfo
+
+local function switchTab(tab)
+    currentTab = tab
+    if tab == "aim" then
+        aimContent.Visible = true
+        espContent.Visible = false
+        rageContent.Visible = false
+        aimTabBtn.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+        espTabBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+        rageTabBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+        task.wait()
+        contentFrame.CanvasSize = UDim2.new(0, 0, 0, aimLayout.AbsoluteContentSize.Y + 20)
+    elseif tab == "esp" then
+        aimContent.Visible = false
+        espContent.Visible = true
+        rageContent.Visible = false
+        aimTabBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+        espTabBtn.BackgroundColor3 = Color3.fromRGB(80, 150, 255)
+        rageTabBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+        task.wait()
+        contentFrame.CanvasSize = UDim2.new(0, 0, 0, espLayout.AbsoluteContentSize.Y + 20)
+    else
+        aimContent.Visible = false
+        espContent.Visible = false
+        rageContent.Visible = true
+        aimTabBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+        espTabBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+        rageTabBtn.BackgroundColor3 = Color3.fromRGB(150, 80, 80)
+        task.wait()
+        contentFrame.CanvasSize = UDim2.new(0, 0, 0, rageLayout.AbsoluteContentSize.Y + 20)
+    end
+end
+
+aimTabBtn.MouseButton1Click:Connect(function() switchTab("aim") end)
+espTabBtn.MouseButton1Click:Connect(function() switchTab("esp") end)
+rageTabBtn.MouseButton1Click:Connect(function() switchTab("rage") end)
+
+aimLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    if currentTab == "aim" then
+        contentFrame.CanvasSize = UDim2.new(0, 0, 0, aimLayout.AbsoluteContentSize.Y + 20)
+    end
+end)
+
+espLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    if currentTab == "esp" then
+        contentFrame.CanvasSize = UDim2.new(0, 0, 0, espLayout.AbsoluteContentSize.Y + 20)
+    end
+end)
+
+rageLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    if currentTab == "rage" then
+        contentFrame.CanvasSize = UDim2.new(0, 0, 0, rageLayout.AbsoluteContentSize.Y + 20)
+    end
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        menuOpen = not menuOpen
+        mainMenu.Visible = menuOpen
+        if menuOpen then switchTab(currentTab) end
+    end
+end)
+
+print("✅ NoRules Cheat загружен!")
+print("🎯 Водяная метка в левом верхнем углу")
+print("👁️ Right Shift - открыть меню")
+print("💾 Настройки сохраняются в файл: " .. ConfigFileName)
